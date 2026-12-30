@@ -163,16 +163,17 @@ const CSS = `
 .sac-overlay {
   position: fixed; inset: 0; z-index: 2147483100;
   display: flex; align-items: center; justify-content: center;
-  padding: 12px; background: rgba(0, 0, 0, 0.55);
-  -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+  padding: 12px; background: rgba(23, 17, 33, 0.38);
   animation: sac-fade 0.2s ease-out;
 }
 .sac-dialog {
   display: flex; flex-direction: column; width: 100%; max-width: 32rem; max-height: 100%;
-  overflow: hidden; border-radius: 24px; border: 1px solid rgba(0, 0, 0, 0.1);
-  background: #fbfcf8; color: #20241d; outline: none;
-  box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.55);
-  font: 400 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  overflow: hidden; border-radius: 32px; border: 0;
+  /* liquid glass, as src/ui/glass.css on the front page: thick enough to read on over any game */
+  background: rgba(255, 253, 249, 0.88); color: #292335; outline: none;
+  -webkit-backdrop-filter: blur(28px) saturate(1.8); backdrop-filter: blur(28px) saturate(1.8);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.95), inset 0 -1px 1px rgba(255, 255, 255, 0.5), 0 0 0 1px rgba(41, 35, 53, 0.1), 0 30px 90px -20px rgba(41, 35, 53, 0.5);
+  font: 400 14px/1.45 "Space Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   animation: sac-rise 0.22s ease-out;
   text-align: left;
 }
@@ -190,21 +191,21 @@ const CSS = `
 .sac-body { flex: 1; overflow-y: auto; padding: 22px 22px 18px; }
 .sac-head { display: flex; align-items: flex-start; gap: 12px; }
 .sac-icon {
-  flex: none; width: 40px; height: 40px; border-radius: 14px;
+  flex: none; width: 44px; height: 44px; border-radius: 50%;
   display: flex; align-items: center; justify-content: center;
-  background: rgba(124, 58, 237, 0.14); color: #7c3aed;
+  background: rgba(97, 60, 131, 0.14); color: #613c83;
 }
 .sac-dialog .sac-kicker { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase; opacity: 0.62; }
-.sac-dialog .sac-title { margin: 2px 0 0; font: 600 21px/1.25 Georgia, "Iowan Old Style", "Palatino Linotype", serif; }
+.sac-dialog .sac-title { margin: 2px 0 0; font: 500 24px/1.2 Fraunces, Georgia, "Iowan Old Style", "Palatino Linotype", serif; }
 .sac-close {
   margin: -4px -4px 0 auto; flex: none; border: 0; background: transparent; color: inherit;
-  width: 32px; height: 32px; border-radius: 999px; cursor: pointer; opacity: 0.6; font-size: 20px; line-height: 1;
+  width: 44px; height: 44px; border-radius: 999px; cursor: pointer; opacity: 0.7; font-size: 22px; line-height: 1;
 }
 .sac-close:hover { opacity: 1; background: rgba(0, 0, 0, 0.06); }
 .sac-muted { opacity: 0.72; }
 .sac-dialog .sac-lead { margin: 12px 0 0; font-size: 14px; }
 .sac-dialog .sac-scope { margin: 6px 0 0; font-size: 12.5px; font-weight: 600; opacity: 0.72; }
-.sac-warn { margin-top: 14px; padding: 12px 16px; border-radius: 16px; background: #fef3c7; color: #451a03; }
+.sac-warn { margin-top: 14px; padding: 14px 18px; border-radius: 20px; background: #fff3d3; color: #654516; }
 .sac-dialog .sac-warn__title { margin: 0; display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; }
 /* explicit list style: the games' CSS resets (Tailwind preflight) remove it */
 .sac-warn ul { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 4px; font-size: 13.5px; line-height: 1.35; list-style: disc outside; }
@@ -226,35 +227,35 @@ const CSS = `
 }
 .sac-dialog .sac-note { margin: 14px 0 0; font-size: 12.5px; line-height: 1.4; opacity: 0.72; }
 .sac-link {
-  margin: 8px 0 0; padding: 0; border: 0; background: transparent; color: #6d28d9; cursor: pointer;
-  font: 600 12.5px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  margin: 8px 0 0; padding: 0; border: 0; background: transparent; color: #613c83; cursor: pointer;
+  font: 600 12.5px/1.4 "Space Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   text-decoration: underline; text-underline-offset: 2px;
 }
 .sac-foot { padding: 14px 22px 18px; border-top: 1px solid rgba(0, 0, 0, 0.1); }
 .sac-dialog .sac-current { margin: 0 0 10px; font-size: 12.5px; opacity: 0.72; }
 .sac-buttons { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
-.sac-opt { cursor: pointer; padding: 10px 12px; border-radius: 14px; border: 1px solid rgba(0, 0, 0, 0.1); }
+.sac-opt { cursor: pointer; padding: 12px 14px; border-radius: 20px; border: 1px solid rgba(41, 35, 53, 0.14); }
 .sac-opt:hover { background: rgba(0, 0, 0, 0.03); }
-.sac-opt--on { border-color: rgba(124, 58, 237, 0.45); background: rgba(124, 58, 237, 0.06); }
-.sac-opt:has(input:focus-visible) { outline: 2px solid #8b5cf6; outline-offset: 2px; }
-.sac-check { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: #7c3aed; cursor: pointer; }
+.sac-opt--on { border-color: rgba(97, 60, 131, 0.45); background: rgba(97, 60, 131, 0.06); }
+.sac-opt:has(input:focus-visible) { outline: 2px solid #8a62b0; outline-offset: 2px; }
+.sac-check { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: #613c83; cursor: pointer; }
 .sac-dialog .sac-sub { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 2px; font-size: 12px; line-height: 1.35; opacity: 0.72; }
 .sac-dialog .sac-sub li { font-size: 12px; }
 .sac-quiet {
   align-self: center; margin: 2px 0 0; padding: 6px 10px; border: 0; background: transparent; color: inherit; cursor: pointer; opacity: 0.7;
-  font: 500 12px/1.2 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; text-decoration: underline; text-underline-offset: 2px;
+  font: 500 12px/1.2 "Space Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; text-decoration: underline; text-underline-offset: 2px;
 }
 .sac-quiet:hover { opacity: 1; }
 .sac-btn {
-  flex: 1; padding: 11px 16px; border-radius: 12px; cursor: pointer;
-  font: 600 14px/1.1 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  flex: 1; min-height: 48px; padding: 11px 16px; border-radius: 999px; cursor: pointer;
+  font: 600 14px/1.1 "Space Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   transition: transform 0.15s ease, background-color 0.15s ease;
 }
 .sac-btn--no { border: 1px solid rgba(0, 0, 0, 0.16); background: transparent; color: inherit; }
 .sac-btn--no:hover { background: rgba(0, 0, 0, 0.05); }
-.sac-btn--yes { border: 0; background: #7c3aed; color: #fff; }
-.sac-btn--yes:hover { transform: scale(1.02); }
-.sac-btn:focus-visible, .sac-close:focus-visible, .sac-link:focus-visible, .sac-quiet:focus-visible, .sac-pill button:focus-visible { outline: 2px solid #8b5cf6; outline-offset: 2px; }
+.sac-btn--yes { border: 0; background: #613c83; color: #fff; box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.5), inset 0 -1px 1px rgba(255, 255, 255, 0.2); }
+.sac-btn--yes:hover { transform: translateY(-1px); }
+.sac-btn:focus-visible, .sac-close:focus-visible, .sac-link:focus-visible, .sac-quiet:focus-visible, .sac-pill button:focus-visible { outline: 2px solid #8a62b0; outline-offset: 2px; }
 
 .sac-reminder {
   position: fixed; left: 0; right: 0; bottom: 16px; z-index: 2147482900;
@@ -264,15 +265,15 @@ const CSS = `
 .sac-pill {
   pointer-events: auto; display: flex; align-items: center; gap: 10px; max-width: 100%;
   padding: 6px 6px 6px 14px; border-radius: 999px; border: 1px solid rgba(0, 0, 0, 0.12);
-  background: rgba(251, 252, 248, 0.95); color: #20241d;
+  background: rgba(255, 253, 249, 0.88); color: #292335;
   box-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.35);
   -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
-  font: 500 13.5px/1.25 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 500 13.5px/1.25 "Space Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 .sac-pill__warn { color: #b45309; flex: none; }
 .sac-pill__on {
   flex: none; border: 0; border-radius: 999px; padding: 5px 12px; cursor: pointer;
-  background: #7c3aed; color: #fff; font: 700 12px/1 inherit;
+  background: #613c83; color: #fff; font: 700 12px/1 inherit;
 }
 .sac-pill__x {
   flex: none; border: 0; background: transparent; color: inherit; cursor: pointer;
@@ -286,27 +287,37 @@ const CSS = `
   .sac-overlay { padding: 24px; }
   .sac-body { padding: 28px 28px 20px; }
   .sac-foot { padding: 16px 28px 20px; }
-  .sac-title { font-size: 24px; }
+  .sac-dialog .sac-title { font-size: 28px; }
 }
 @media (prefers-color-scheme: dark) {
-  .sac-dialog { background: #1d1e17; color: #edefe4; border-color: rgba(255, 255, 255, 0.12); }
-  .sac-icon { background: rgba(167, 139, 250, 0.18); color: #c4b5fd; }
+  .sac-overlay { background: rgba(11, 8, 15, 0.55); }
+  .sac-dialog {
+    background: rgba(33, 29, 41, 0.88); color: #f5f0f7;
+    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.35), inset 0 -1px 1px rgba(255, 255, 255, 0.12), 0 0 0 1px rgba(255, 255, 255, 0.16), 0 30px 90px -20px rgba(0, 0, 0, 0.8);
+  }
+  .sac-icon { background: rgba(206, 177, 237, 0.18); color: #ceb1ed; }
   .sac-close:hover, .sac-pill__x:hover { background: rgba(255, 255, 255, 0.08); }
-  .sac-warn { background: rgba(120, 53, 15, 0.45); color: #fffbeb; }
+  .sac-warn { background: #3b3020; color: #f8dda4; }
   .sac-dot { border-color: rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.04); }
   .sac-opt { border-color: rgba(255, 255, 255, 0.12); }
   .sac-opt:hover { background: rgba(255, 255, 255, 0.04); }
-  .sac-opt--on { border-color: rgba(167, 139, 250, 0.55); background: rgba(167, 139, 250, 0.1); }
-  .sac-check { accent-color: #a78bfa; }
+  .sac-opt--on { border-color: rgba(206, 177, 237, 0.55); background: rgba(206, 177, 237, 0.1); }
+  .sac-check { accent-color: #ceb1ed; }
   .sac-dialog .sac-chip { background: rgba(255, 255, 255, 0.08); }
-  .sac-link { color: #c4b5fd; }
+  .sac-link { color: #ceb1ed; }
   .sac-foot { border-top-color: rgba(255, 255, 255, 0.12); }
   .sac-btn--no { border-color: rgba(255, 255, 255, 0.18); }
   .sac-btn--no:hover { background: rgba(255, 255, 255, 0.06); }
   /* the dark-mode accent is a light shade; white on it is hard to read */
-  .sac-btn--yes, .sac-pill__on { background: #a78bfa; color: #14140f; }
-  .sac-pill { background: rgba(29, 30, 23, 0.94); color: #edefe4; border-color: rgba(255, 255, 255, 0.14); }
+  .sac-btn--yes, .sac-pill__on { background: #ceb1ed; color: #24172f; }
+  .sac-pill { background: rgba(33, 29, 41, 0.9); color: #f5f0f7; border-color: rgba(255, 255, 255, 0.14); }
   .sac-pill__warn { color: #fbbf24; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .sac-dialog, .sac-pill { background: #fffdf9; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@media (prefers-reduced-transparency: reduce) and (prefers-color-scheme: dark), (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  .sac-dialog, .sac-pill { background: #211d29; }
 }
 @media (prefers-reduced-motion: reduce) {
   .sac-overlay, .sac-dialog, .sac-reminder { animation: none; }
