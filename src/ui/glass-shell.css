@@ -1,0 +1,77 @@
+/*
+ * Liquid glass for the shared shell: the header, the settings panel and the "How to play" window.
+ * Vendored: identical in every game, and the same material as src/ui/glass.css in the SpillArena repo.
+ *
+ * Everything is mixed from the game's own --arena-* colours, so it follows the game's palette and its light and
+ * dark theme. The header keeps its size; the glass is drawn behind its content. The class names are doubled to win
+ * over the solid header and panel backgrounds in each game's own stylesheet.
+ *
+ * The edge does not bend what is behind it, as it does on spillarena.no: that costs too much next to a running game.
+ */
+:root {
+  --arena-glass-fill: color-mix(in srgb, var(--arena-paper) var(--arena-glass-strength, 72%), transparent); /* a game with loud colours behind the header sets a higher strength */
+  --arena-glass-thick: color-mix(in srgb, var(--arena-paper) 88%, transparent);
+  --arena-glass-blur: blur(12px) saturate(1.7);
+  /* one line of light, bright at the top left and bottom right */
+  --arena-glass-shine: color-mix(in srgb, var(--arena-paper) 60%, #fff);
+  --arena-glass-faint: color-mix(in srgb, var(--arena-glass-shine) 45%, transparent);
+  --arena-glass-sheen: linear-gradient(165deg, color-mix(in srgb, var(--arena-glass-shine) 32%, transparent), transparent 42%);
+  --arena-glass-shadow: 0 0 0 1px #0000002b, 0 10px 30px -12px #00000059;
+  /* controls on glass: tinted and outlined with the text colour, so they show in both themes */
+  --arena-glass-control: color-mix(in srgb, var(--arena-ink) 8%, transparent);
+  --arena-glass-control-edge: color-mix(in srgb, var(--arena-ink) 24%, transparent);
+  /* how much of the top of the window the header covers; sticky elements in a game add it to their own top */
+  --arena-header-cover: 0px;
+}
+
+.arena-header.arena-header.arena-header { background: none; border-bottom-color: transparent; }
+.arena-header .arena-header-row { position: relative; isolation: isolate; }
+.arena-header .arena-header-row::before, .arena-header .arena-header-row::after {
+  content: ""; position: absolute; inset: 7px max(6px, calc(var(--arena-gutter) - 18px)); border-radius: 999px; pointer-events: none;
+}
+.arena-header .arena-header-row::before {
+  z-index: -1; background: var(--arena-glass-sheen), var(--arena-glass-fill); box-shadow: var(--arena-glass-shadow);
+  -webkit-backdrop-filter: var(--arena-glass-blur); backdrop-filter: var(--arena-glass-blur);
+}
+.arena-header .arena-header-row::after {
+  padding: 1px;
+  background: linear-gradient(to bottom right, var(--arena-glass-shine), var(--arena-glass-shine) 18%, var(--arena-glass-faint) 46%, var(--arena-glass-faint) 54%, var(--arena-glass-shine) 88%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+
+/* Floats over the page where there is room. On phones and low windows it scrolls away, so the game keeps the space. */
+@media (min-width: 721px) and (min-height: 700px) {
+  :root { --arena-header-cover: 88px; }
+  html:root { scroll-padding-top: calc(var(--arena-header-cover) + 16px); }
+  .arena-header.arena-header.arena-header { position: sticky; top: 0; pointer-events: none; }
+  .arena-header .arena-header-row > * { pointer-events: auto; }
+}
+
+/* the lobby link, the account button and the settings button, whatever the game calls them */
+.arena-header.arena-header .arena-header-row :is(.arena-lobby-link, .sa-badge, button[aria-haspopup="dialog"]) { border-radius: 999px; box-shadow: none; }
+.arena-header.arena-header .arena-header-row :is(.arena-lobby-link, .sa-badge, button[aria-haspopup="dialog"]):not(:hover, [aria-expanded="true"]) { background: var(--arena-glass-control); border-color: var(--arena-glass-control-edge); color: var(--arena-ink); }
+
+.arena-header.arena-header :is(.arena-settings-panel, .settings-panel, .pp-dropdown-panel, .sheet), dialog.arena-howto.arena-howto {
+  border-color: transparent; border-radius: 24px; background: var(--arena-glass-thick);
+  -webkit-backdrop-filter: blur(28px) saturate(1.7); backdrop-filter: blur(28px) saturate(1.7);
+  box-shadow: 0 0 0 1px #0000002b, inset 0 0 0 1px var(--arena-glass-faint), inset 0 1px 0 var(--arena-glass-shine), 0 30px 80px -20px #00000080;
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root { --arena-glass-fill: var(--arena-paper); --arena-glass-thick: var(--arena-paper); }
+}
+/* Less transparency: frosted, so colour comes through but shapes and text do not. */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --arena-glass-fill: color-mix(in srgb, var(--arena-paper) 86%, transparent); --arena-glass-thick: color-mix(in srgb, var(--arena-paper) 95%, transparent);
+    --arena-glass-blur: blur(30px) saturate(1.7);
+  }
+}
+/* More contrast: plain surfaces with a clear edge. */
+@media (prefers-contrast: more) {
+  :root {
+    --arena-glass-fill: var(--arena-paper); --arena-glass-thick: var(--arena-paper); --arena-glass-sheen: linear-gradient(transparent, transparent);
+    --arena-glass-shine: var(--arena-muted); --arena-glass-faint: var(--arena-muted); --arena-glass-control-edge: var(--arena-muted);
+  }
+}
