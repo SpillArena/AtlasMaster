@@ -1,3 +1,4 @@
+import './glass-shell.css'
 import type { MouseEvent, ReactNode } from 'react'
 import { openConsentDialog, setConsent, useConsent } from '../account'
 
