@@ -1,0 +1,4 @@
+/* AtlasMaster on phones: main controls in reach of the thumb, on the shared glass. */
+@media (max-width: 720px) {
+  html body .tag { min-height: 44px; }
+}

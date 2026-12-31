@@ -1,0 +1,18 @@
+/*
+ * Phone layout shared by every game. Vendored: identical in all of them, like glass-shell.css,
+ * whose --arena-glass-* tokens it builds on. Game-specific rules live in mobile.css.
+ */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+button, a, input, select, summary, [role="button"] { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+
+@media (max-width: 720px) {
+  /* footer links: a thumb-sized target */
+  footer.arena-footer :is(a, button) { min-height: 44px; display: inline-flex; align-items: center; }
+
+  /* the "progress isn't saved" reminder: compact and on glass; mobile.css moves it up on game screens */
+  html body .sac-pill.sac-pill { gap: 6px; padding: 4px 4px 4px 12px; font-size: 12.5px;
+    background: var(--arena-glass-sheen), var(--arena-glass-thick); color: var(--arena-ink); border-color: transparent; box-shadow: var(--arena-glass-shadow);
+    -webkit-backdrop-filter: var(--arena-glass-blur); backdrop-filter: var(--arena-glass-blur); }
+  html body .sac-pill__on.sac-pill__on { min-height: 40px; padding-inline: 14px; }
+  html body .sac-pill__x.sac-pill__x { width: 40px; height: 40px; }
+}
