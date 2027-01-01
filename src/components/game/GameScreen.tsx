@@ -1,16 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { FeatureCollection } from 'geojson'
 import type { EmblemSet } from '../../game/flags'
-import { getCategory, getRegion } from '../../game/regions'
-import { mapFitData } from '../../game/projection'
+import { getCategory } from '../../game/regions'
 import {
   PACE_META,
-  toQuizFeatures,
+  toQuizFeature,
   type GeomKind,
   type Mode,
   type Pace,
-  type ProjectionSpec,
   type QuizFeature,
 } from '../../game/types'
 import { useQuizEngine } from '../../game/useQuizEngine'
@@ -21,7 +18,10 @@ import { playSfx } from '../../game/sfx'
 import { submitScore } from '../../game/scoreApi'
 import { pushProgress } from '../../game/profileSync'
 import { rankFor } from '../../game/rank'
+import { warmFlags } from '../../game/worldFlags'
 import type { CloudOutcome } from './ResultScreen'
+import { loadMap } from '../../maps'
+import type { PreparedMap } from '../../maps/types'
 import { MapCanvas } from './MapCanvas'
 import { GameHUD } from './GameHUD'
 import { GameTopBar } from './GameTopBar'
@@ -48,12 +48,10 @@ interface Props {
 const REVEAL_MS = 1200
 
 interface Loaded {
-  data: FeatureCollection
-  base?: FeatureCollection
+  map: PreparedMap
   features: QuizFeature[]
   geom: GeomKind
   surface?: 'water'
-  projection: ProjectionSpec
   /** merkesettet kategorien viser ved siden av navnene, om noen */
   emblems: EmblemSet | null
 }
@@ -74,18 +72,15 @@ export function GameScreen({
 
   useEffect(() => {
     let alive = true
-    const region = getRegion(regionId)
     const cat = getCategory(regionId, categoryId)
-    if (!region || !cat) return
-    Promise.all([cat.load(), cat.base?.() ?? Promise.resolve(undefined)]).then(([data, base]) => {
+    if (!cat) return
+    loadMap(categoryId).then((map) => {
       if (alive)
         setLoaded({
-          data,
-          base,
-          features: toQuizFeatures(data, lang),
+          map,
+          features: map.places.map((place) => toQuizFeature(place, lang)),
           geom: cat.geom,
           surface: cat.surface,
-          projection: cat.projection ?? region.projection,
           emblems: cat.emblems ?? null,
         })
     })
@@ -140,12 +135,10 @@ function Game({
   onRunRecorded: () => void
 }) {
   const { t } = useTranslation()
-  const { data, base, features, geom, surface, projection, emblems } = loaded
+  const { map, features, geom, surface, emblems } = loaded
   const { state, target, done, guess, type, skip, giveUp, timeout, resume, restart } =
     useQuizEngine(features, mode, pace)
 
-  // tilpass projeksjon til omrisset når det finnes, ellers til dataene selv
-  const fitData = useMemo(() => mapFitData(data, base, surface), [data, base, surface])
   const isClick = mode === 'click'
   // kartet peker ut målet i flervalg og skriv. I flaggmodus ville et opplyst
   // land vært fasiten, så der står kartet stille som bakgrunn.
@@ -155,6 +148,13 @@ function Game({
 
   const questionMs = PACE_META[state.pace].seconds * 1000
   const [run, setRun] = useState<RunResult | null>(null)
+
+  // flaggene hentes før spørsmålet som viser dem
+  useEffect(() => {
+    if (emblems === 'world' && mode !== 'type') return warmFlags(state.queue)
+    // køen ved rundestart har alle stedene; den trenger ikke leses på nytt
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [emblems, mode])
 
   // riktig svar: lyd som stiger med rekka
   useEffect(() => {
@@ -333,10 +333,7 @@ function Game({
       {/* Kart fyller tilgjengelig høyde. */}
       <div className="relative min-h-0 flex-1">
         <MapCanvas
-          projectionSpec={projection}
-          fitData={fitData}
-          baseData={base}
-          features={features}
+          map={map}
           geom={geom}
           surface={surface}
           status={state.status}

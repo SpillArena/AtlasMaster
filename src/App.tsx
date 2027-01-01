@@ -14,14 +14,17 @@ import type { Mode, Pace } from './game/types'
 import { AccountBadge, resolveIdentity } from './account'
 import { badgeLabels } from './game/badgeLabels'
 import { getProgress } from './game/progress'
+import { loadMap } from './maps'
+import { whenIdle } from './lib/idle'
+import { screen } from './lib/screen'
 
 // Screens are loaded when visited; the landing page does not need the quiz,
 // world flag images, or every menu's rendering code.
-const GameScreen = lazy(() => import('./components/game/GameScreen').then((m) => ({ default: m.GameScreen })))
-const CategoryPicker = lazy(() => import('./components/menu/CategoryPicker').then((m) => ({ default: m.CategoryPicker })))
-const ModePicker = lazy(() => import('./components/menu/ModePicker').then((m) => ({ default: m.ModePicker })))
-const PacePicker = lazy(() => import('./components/menu/PacePicker').then((m) => ({ default: m.PacePicker })))
-const Leaderboard = lazy(() => import('./components/leaderboard/Leaderboard').then((m) => ({ default: m.Leaderboard })))
+const GameScreen = screen(() => import('./components/game/GameScreen').then((m) => m.GameScreen))
+const CategoryPicker = screen(() => import('./components/menu/CategoryPicker').then((m) => m.CategoryPicker))
+const ModePicker = screen(() => import('./components/menu/ModePicker').then((m) => m.ModePicker))
+const PacePicker = screen(() => import('./components/menu/PacePicker').then((m) => m.PacePicker))
+const Leaderboard = screen(() => import('./components/leaderboard/Leaderboard').then((m) => m.Leaderboard))
 const ProfilePanel = lazy(() => import('./components/profile/ProfilePanel').then((m) => ({ default: m.ProfilePanel })))
 
 function App() {
@@ -54,6 +57,24 @@ function App() {
     // like gjerne på forsiden, i en annen fane
     return watchProgressSync()
   }, [])
+
+  /*
+   * Veien fram til en runde går gjennom fire skjermer. Koden til dem hentes
+   * mens forsiden står stille, så et trykk ikke må vente på nettet.
+   */
+  useEffect(
+    () =>
+      whenIdle(async () => {
+        for (const next of [CategoryPicker, ModePicker, PacePicker, GameScreen]) await next.preload()
+      }),
+    [],
+  )
+
+  // kartet hentes så snart kategorien er valgt; da er det klart når modus og
+  // tempo er det også
+  useEffect(() => {
+    if (categoryId) loadMap(categoryId).catch(() => {})
+  }, [categoryId])
 
   const reset = () => {
     setRegionId(null)

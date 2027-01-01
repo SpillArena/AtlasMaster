@@ -1,20 +1,12 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { geoBounds, geoGraticule } from 'd3-geo'
 import { select } from 'd3-selection'
 import { zoom as d3zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from 'd3-zoom'
-import type { FeatureCollection } from 'geojson'
-import { makeCoarsePath, makePath, makeProjection, naturalAspect } from '../../game/projection'
-import type { GeomKind, ProjectionSpec, QuizFeature } from '../../game/types'
+import type { GeomKind } from '../../game/types'
 import type { Award } from '../../game/useQuizEngine'
-import { OCEAN_ANCHORS } from '../../game/oceanMap'
+import { MAP_H as H } from '../../maps/size'
+import type { MapPath, MapPoint, MapScene, PreparedMap } from '../../maps/types'
 import { Icon, type IconName } from '../Icon'
-
-/**
- * Lerretshøyden er fast; bredden følger regionens eget sideforhold, så
- * både det høye Norge og det brede Europa fyller flata.
- */
-const H = 900
 
 /**
  * Ønsket treffradius for punkt-features, i CSS-piksler.
@@ -38,32 +30,12 @@ const HIT_PX = 22
  */
 const K_STEP = 0.05
 
-/**
- * Hvor grov geometrien under sokkelstripa er, i lerretsenheter.
- *
- * Se `coarsen` i game/projection.ts. 2,5 enheter er under tre piksler på en
- * telefon ved full utzooming, og stripa som tegner dem er ni enheter bred.
- */
-const SHELF_TOLERANCE = 2.5
-
 /** Hvilken tilstand en feature er i akkurat nå — styrer farge og klikkbarhet. */
 type ShapeState = 'idle' | 'correct' | 'revealed' | 'wrong' | 'target'
 
-/**
- * En projisert flate, med det `measureSmall` trenger for å måle den: midtpunkt
- * og største utstrekning, i lerretsenheter.
- */
-interface MeasuredPath {
-  id: string
-  d: string
-  cx: number
-  cy: number
-  size: number
-  bounds: [[number, number], [number, number]]
-}
-
 /** En flate som er for liten til å kunne trykkes på, med plassen den har fått. */
-interface SmallTarget extends MeasuredPath {
+interface SmallTarget extends MapPath {
+  size: number
   /** halve avstanden til nærmeste andre lille flate */
   gap: number
   /** radien treffflata og merket deler */
@@ -93,9 +65,9 @@ interface SmallTarget extends MeasuredPath {
  * merke som vokser hver gang naboen blir svart ville flyttet på seg midt i
  * runden.
  */
-function measureSmall(paths: MeasuredPath[], reach: number): SmallTarget[] {
+function measureSmall(paths: MapPath[], reach: number): SmallTarget[] {
   const small = paths.filter(
-    (p) => p.size < 2 * reach && Number.isFinite(p.cx) && Number.isFinite(p.cy),
+    (p): p is MapPath & { size: number } => p.size !== null && p.size < 2 * reach,
   )
   return small.map((p) => {
     let gap = Infinity
@@ -103,7 +75,7 @@ function measureSmall(paths: MeasuredPath[], reach: number): SmallTarget[] {
       if (q === p) continue
       gap = Math.min(gap, Math.hypot(q.cx - p.cx, q.cy - p.cy) / 2)
     }
-    return { ...p, gap, rHit: Math.max(p.size / 2, Math.min(reach, gap)) }
+    return { ...p, gap, rHit: Math.max(p.size / 2, Math.min(reach, gap ?? Infinity)) }
   })
 }
 
@@ -137,13 +109,8 @@ const MARKER_COLOR: Record<ShapeState, string> = {
 }
 
 interface Props {
-  /** regionens projeksjon */
-  projectionSpec: ProjectionSpec
-  /** datasett projeksjonen tilpasses til (base for punkter, data for polygoner) */
-  fitData: FeatureCollection
-  /** valgfritt bakgrunns-omriss (ikke-interaktivt) */
-  baseData?: FeatureCollection
-  features: QuizFeature[]
+  /** kartet, tegnet på forhånd — se src/maps/prepare.ts */
+  map: PreparedMap
   geom: GeomKind
   surface?: 'water'
   status: Record<string, 'correct' | 'revealed'>
@@ -166,10 +133,7 @@ interface Props {
  * egen tilstand, og zoom skriver til kompositorlaget uten å avstemme banene.
  */
 export const MapCanvas = memo(function MapCanvas({
-  projectionSpec,
-  fitData,
-  baseData,
-  features,
+  map,
   geom,
   surface,
   status,
@@ -192,99 +156,15 @@ export const MapCanvas = memo(function MapCanvas({
   /** grovkorna zoomnivå — sjå K_STEP */
   const [k, setK] = useState(1)
 
-  const { paths, points, basePaths, land, shelf, graticule, centers, W } = useMemo(() => {
-    const W = Math.round(H * naturalAspect(projectionSpec, fitData))
-    const projection = makeProjection(projectionSpec, fitData, W, H)
-    const path = makePath(projection)
-    const pathCache = new Map<GeoJSON.Geometry, string>()
-    const pathFor = (geometry: GeoJSON.Geometry) => {
-      let d = pathCache.get(geometry)
-      if (d === undefined) {
-        d = path(geometry) ?? ''
-        pathCache.set(geometry, d)
-      }
-      return d
-    }
-    const basePaths = baseData
-      ? baseData.features.map((f, i) => ({ id: `base-${i}`, d: pathFor(f.geometry) }))
-      : []
-
-    /*
-     * Heile landmassen som éin bane — grunnfarge og kystlinje deler denne
-     * geometrien.
-     */
-    const landGeometry: GeoJSON.GeometryCollection = {
-      type: 'GeometryCollection',
-      geometries: (baseData ?? fitData).features.map((f) => f.geometry),
-    }
-    const land = (baseData ?? fitData).features.map((f) => pathFor(f.geometry)).join('')
-    // sokkelstripa kjører på en grovere kopi — se SHELF_TOLERANCE
-    const shelf = makeCoarsePath(projection, SHELF_TOLERANCE)(landGeometry) ?? ''
-
-    /*
-     * Lengde- og breddegradsnettet, klippet til regionens eget utsnitt
-     * pluss litt luft. Et globalt nett ville blitt projisert langt utenfor
-     * gyldig område i en kjegleprojeksjon og lagt seg som viftestreker over
-     * hele lerretet. albersUsa er unntatt: de tre innfelte rutene deler
-     * ikke ett sammenhengende gradnett, så nettet ville brutt opp der.
-     */
-    let graticule = ''
-    if (projectionSpec.kind !== 'albersUsa') {
-      const [[lon0, lat0], [lon1, lat1]] = geoBounds(fitData)
-      const g = geoGraticule()
-        .step([10, 10])
-        .extent([
-          [Math.max(-180, lon0 - 10), Math.max(-85, lat0 - 10)],
-          [Math.min(180, lon1 + 10), Math.min(85, lat1 + 10)],
-        ])
-      graticule = path(g()) ?? ''
-    }
-    // sentrum per feature — brukes til å plassere poeng-popup og treffring
-    const centers: Record<string, [number, number]> = {}
-
-    if (geom === 'point') {
-      const placed = features.map((f) => {
-        const c = (f.geometry as GeoJSON.Point).coordinates
-        const xy = projection([c[0], c[1]])
-        const p = { id: f.id, x: xy?.[0] ?? -99, y: xy?.[1] ?? -99 }
-        centers[f.id] = [p.x, p.y]
-        return p
-      })
-      // Halve avstanden til nærmeste nabo. Treffflata skal være så stor som
-      // mulig, men aldri så stor at den stjeler klikk fra punktet ved siden av —
-      // hovedstedene i Benelux ligger tettere enn et fingertupp er bredt.
-      const points = placed.map((p) => {
-        let gap = Infinity
-        for (const q of placed) {
-          if (q === p) continue
-          gap = Math.min(gap, Math.hypot(q.x - p.x, q.y - p.y) / 2)
-        }
-        return { ...p, gap }
-      })
-      return { paths: [], points, basePaths, land, shelf, graticule, centers, W }
-    }
-
-    /*
-     * Hvor stor flata blir på lerretet, og halve avstanden til nærmeste nabo.
-     * Begge blir målt her fordi de bare endrer seg med projeksjonen — ikke
-     * med zoomen. `measureSmall` bruker de to tallene til å avgjøre hvem som er
-     * for liten til å kunne trykkes på; se kommentaren der.
-     */
-    const measured = features.map((f) => {
-      const anchor = surface === 'water' ? OCEAN_ANCHORS[f.id] : undefined
-      const c = (anchor ? projection(anchor) : path.centroid(f.geometry)) as [number, number]
-      centers[f.id] = c
-      const bounds = path.bounds(f.geometry) as [[number, number], [number, number]]
-      const [[x0, y0], [x1, y1]] = bounds
-      // en tom eller ugyldig geometri får uendelig størrelse: da blir den aldri
-      // regnet som for liten, og ingen usynlig flate blir lagt ut for den
-      const inView = c[0] >= 0 && c[0] <= W && c[1] >= 0 && c[1] <= H
-      const size = Number.isFinite(x0) && (surface !== 'water' || inView)
-        ? (surface === 'water' ? Math.min : Math.max)(x1 - x0, y1 - y0) : Infinity
-      return { id: f.id, d: pathFor(f.geometry), cx: c[0], cy: c[1], size, bounds }
-    })
-    return { paths: measured, points: [], basePaths, land, shelf, graticule, centers, W }
-  }, [projectionSpec, fitData, baseData, features, geom, surface])
+  const { paths, points } = map
+  const { W } = map.scene
+  /** sentrum per feature — plasserer poeng-popup og treffring */
+  const centers = useMemo(() => {
+    const at = new Map<string, [number, number]>()
+    for (const p of points) at.set(p.id, [p.x, p.y])
+    for (const p of paths) at.set(p.id, [p.cx, p.cy])
+    return at
+  }, [paths, points])
 
   /**
    * Hvor mange lerretsenheter det går på en CSS-piksel akkurat nå. `viewBox`
@@ -405,7 +285,7 @@ export const MapCanvas = memo(function MapCanvas({
   useEffect(() => {
     if (surface !== 'water' || !highlightId || !svgRef.current || !zoomRef.current) return
     const target = paths.find((p) => p.id === highlightId)
-    if (!target || !Number.isFinite(target.bounds[0][0])) return
+    if (!target?.bounds) return
     const [[x0, y0], [x1, y1]] = target.bounds
     const scale = Math.max(1, Math.min(8, W / ((x1 - x0) * 2), H / ((y1 - y0) * 2)))
     const transform = scale > 1
@@ -423,7 +303,7 @@ export const MapCanvas = memo(function MapCanvas({
     select(svgRef.current).call(zoomRef.current.transform, zoomIdentity)
   }, [])
 
-  const awardCenter = award ? centers[award.id] : undefined
+  const awardCenter = award ? centers.get(award.id) : undefined
 
   return (
     // havet fortsetter utenfor selve viewBox-en, så letterbox-stripene på
@@ -455,7 +335,7 @@ export const MapCanvas = memo(function MapCanvas({
         */}
         <g ref={layerRef} style={{ willChange: 'transform', transformOrigin: '0 0' }}>
           {surface !== 'water' && (
-            <BaseMap land={land} shelf={shelf} graticule={graticule} basePaths={basePaths} />
+            <BaseMap scene={map.scene} />
           )}
 
           {geom !== 'point' && (
@@ -473,7 +353,7 @@ export const MapCanvas = memo(function MapCanvas({
           )}
 
           {surface === 'water' && (
-            <BaseMap land={land} shelf={shelf} graticule={graticule} basePaths={basePaths} blockLand />
+            <BaseMap scene={map.scene} blockLand />
           )}
 
           {/*
@@ -775,7 +655,7 @@ const ShapeLayer = memo(function ShapeLayer({
   live,
   onPick,
 }: {
-  paths: MeasuredPath[]
+  paths: MapPath[]
   isLine: boolean
   blockAnswered: boolean
   status: Record<string, 'correct' | 'revealed'>
@@ -925,7 +805,7 @@ const PointLayer = memo(function PointLayer({
   unitsPerPx,
   onPick,
 }: {
-  points: { id: string; x: number; y: number; gap: number }[]
+  points: MapPoint[]
   status: Record<string, 'correct' | 'revealed'>
   flashId: string | null
   revealId: string | null
@@ -961,7 +841,7 @@ const PointLayer = memo(function PointLayer({
         const r = (state === 'target' ? 6 : 5) / k
         // treffflata vokser aldri forbi halve naboavstanden, og krymper med
         // zoomen slik at den holder samme størrelse på skjermen
-        const rHit = Math.max(r, Math.min(reach, gap))
+        const rHit = Math.max(r, Math.min(reach, gap ?? Infinity))
         return (
           <PointMark
             key={id}
@@ -972,7 +852,7 @@ const PointLayer = memo(function PointLayer({
             rHit={rHit}
             // trengte nabolaget å klype av treffflata? da er det ikke opplagt
             // hvor Luxembourg slutter og Brussel begynner, og glorien viser det
-            crowded={gap < reach}
+            crowded={gap !== null && gap < reach}
             state={state}
             live={live}
             k={k}
@@ -1110,86 +990,66 @@ const AwardBurst = memo(function AwardBurst({
 })
 
 /**
- * Alt som ikke endrer seg mens runden går: sokkel, landmasse, gradnett,
- * kystlinje og bakgrunnsgrenser.
+ * Alt som ikke endrer seg mens runden går: sokkel, landmasse, gradnett og
+ * grenser.
  *
  * Laget er skilt ut og memoisert med vilje. Klokka i HUD-en tikker ti ganger
  * i sekundet; uten denne grensa ville React måtte sammenligne flere hundre
- * `d`-strenger på hver av dem. Props her er alle utledet fra én `useMemo`,
- * så referansene holder seg stabile helt til projeksjonen eller datasettet
- * faktisk byttes.
+ * `d`-strenger på hver av dem.
  *
  * Hele laget er `pointer-events: none`. Kartet gjør treff-test mot hver
  * eneste synlige bane for hver musbevegelse, og landmassen er den mest
  * detaljerte bana som finnes — å ta den ut av treff-testingen er gratis, for
  * den skal aldri kunne klikkes uansett.
+ *
+ * Landmassen er det dyreste på kartet, og hvert zoomsteg tegner den på nytt.
+ * To ting holder det billig. Den ligger her i to passeringer, og den bredeste
+ * går på en grovere kopi. Og hvert land er sin egen bane: nettleseren tegner i
+ * ruter, og land utenfor ruta koster da ingenting. Som én samlet bane ble alle
+ * kystlinjer i verden strøket i hver eneste rute, også zoomet inn på Norge.
  */
 const BaseMap = memo(function BaseMap({
-  land,
-  shelf,
-  graticule,
-  basePaths,
+  scene,
   blockLand = false,
 }: {
-  land: string
-  shelf: string
-  graticule: string
-  basePaths: { id: string; d: string }[]
+  scene: MapScene
   blockLand?: boolean
 }) {
   return (
-    <g pointerEvents="none">
-      {/*
-        Landmassen er den dyreste bana på kartet — Norge alene er tusenvis av
-        punkt fjordkyst — og den lå her fire ganger: to sokkelstriper, en
-        fylling og en kystlinje. Nettleseren rasteriserte da den samme
-        geometrien fire ganger for hver bilderamme under en zoom. Nå er det
-        to passeringer, og den bredeste av dem går på en grovere kopi.
-      */}
-
+    <g pointerEvents="none" strokeLinejoin="round">
       {/* kontinentalsokkelen — en bred, myk stripe langs kysten */}
-      <path
-        d={shelf}
+      <g
         fill="none"
         stroke={blockLand ? 'var(--coast)' : 'var(--shelf-3)'}
         strokeWidth={blockLand ? 2 : 9}
-        strokeLinejoin="round"
-        vectorEffect="non-scaling-stroke"
-      />
+      >
+        {scene.shelf.map((d, i) => (
+          <path key={i} d={d} vectorEffect="non-scaling-stroke" />
+        ))}
+      </g>
 
-      {/* landmassen, med kystlinja som si eiga strek i same passering */}
-      <path
-        d={land}
+      {/* landmassen, med kystlinja og grensene som strek i samme passering */}
+      <g
         pointerEvents={blockLand ? 'all' : 'none'}
         fill="var(--map-land)"
         stroke="var(--coast)"
         strokeWidth={1.1}
-        strokeLinejoin="round"
-        vectorEffect="non-scaling-stroke"
-      />
+      >
+        {scene.shapes.map((d, i) => (
+          <path key={i} d={d} vectorEffect="non-scaling-stroke" />
+        ))}
+      </g>
 
       {/* gradnett — svakt, over landflata som i et trykt atlas */}
-      {graticule && (
+      {scene.graticule && (
         <path
-          d={graticule}
+          d={scene.graticule}
           fill="none"
           stroke="var(--graticule)"
           strokeWidth={0.8}
           vectorEffect="non-scaling-stroke"
         />
       )}
-
-      {/* bakgrunns-omriss — grensene rundt features som ikke er i spill */}
-      {!blockLand && basePaths.map(({ id, d }) => (
-        <path
-          key={id}
-          d={d}
-          vectorEffect="non-scaling-stroke"
-          fill="none"
-          stroke="var(--map-border)"
-          strokeWidth={0.9}
-        />
-      ))}
     </g>
   )
 })

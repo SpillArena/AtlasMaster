@@ -19,6 +19,10 @@
  * MERK — skriptet speiler rendermodellen i `MapCanvas.tsx`. Endrer du
  * lagdelingen der, må tabellene under følge etter, ellers måler du et kart
  * som ikke finnes.
+ *
+ * Siden januar 2027 skjer projeksjonen under bygging (src/maps/prepare.ts).
+ * «montering» er altså tid i byggesteget, ikke i nettleseren, og kulissen har
+ * nå én bane per land. Målinger i nettleser står i docs/PERFORMANCE.md.
  */
 
 import { readFileSync } from 'node:fs'

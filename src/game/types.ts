@@ -1,4 +1,4 @@
-import type { Geometry, FeatureCollection } from 'geojson'
+import type { FeatureCollection } from 'geojson'
 import type { EmblemSet } from './flags'
 import type { IconName } from '../components/Icon'
 
@@ -9,7 +9,16 @@ export interface QuizFeature {
   name: string
   /** alle godtatte skrivemåter, uansett språk */
   aliases: string[]
-  geometry: Geometry
+}
+
+/** Et sted slik datasettet har det, før språket er valgt. */
+export interface QuizPlace {
+  id: string
+  /** norsk navn */
+  no: string
+  en?: string
+  /** andre godtatte skrivemåter */
+  aliases?: string[]
 }
 
 export type GeomKind = 'polygon' | 'point' | 'line'
@@ -145,12 +154,25 @@ export interface Region {
  * på; se `playable` i scripts/build-world.mjs. Alle andre datasett setter
  * ikke flagget, og da er alt et svar, slik det alltid har vært.
  */
-function isPlayable(f: FeatureCollection['features'][number]): boolean {
+export function isPlayable(f: FeatureCollection['features'][number]): boolean {
   return f.properties?.playable !== false
 }
 
+/** Navnene til et sted, uten geometrien. */
+export function toQuizPlace(f: FeatureCollection['features'][number]): QuizPlace {
+  const aliases = Array.isArray(f.properties?.aliases)
+    ? f.properties.aliases.filter((alias: unknown): alias is string => typeof alias === 'string')
+    : []
+  return {
+    id: String(f.properties?.id ?? f.id),
+    no: String(f.properties?.name ?? ''),
+    ...(f.properties?.nameEn ? { en: String(f.properties.nameEn) } : {}),
+    ...(aliases.length ? { aliases } : {}),
+  }
+}
+
 /**
- * Trekk ut spill-features fra en rå GeoJSON FeatureCollection.
+ * Stedet slik runden bruker det.
  *
  * Stedsnavn er ikke egennavn på tvers av språk — Tyskland/Germany,
  * Donau/Danube. Datasettene bærer derfor `name` (norsk) og valgfritt
@@ -158,19 +180,15 @@ function isPlayable(f: FeatureCollection['features'][number]): boolean {
  * skrivemåter så skrivemodus godtar begge: ingen skal miste poeng på å svare
  * riktig på «feil» språk.
  */
+export function toQuizFeature({ id, no, en, aliases = [] }: QuizPlace, lang = 'no'): QuizFeature {
+  return {
+    id,
+    name: lang.startsWith('en') && en ? en : no,
+    aliases: [...new Set([no, ...(en ? [en] : []), ...aliases])],
+  }
+}
+
+/** Trekk ut spill-features fra en rå GeoJSON FeatureCollection. */
 export function toQuizFeatures(fc: FeatureCollection, lang = 'no'): QuizFeature[] {
-  const preferEnglish = lang.startsWith('en')
-  return fc.features.filter(isPlayable).map((f) => {
-    const no = String(f.properties?.name ?? '')
-    const en = f.properties?.nameEn ? String(f.properties.nameEn) : ''
-    const extraAliases = Array.isArray(f.properties?.aliases)
-      ? f.properties.aliases.filter((alias: unknown): alias is string => typeof alias === 'string')
-      : []
-    return {
-      id: String(f.properties?.id ?? f.id),
-      name: preferEnglish && en ? en : no,
-      aliases: [...new Set([no, ...(en ? [en] : []), ...extraAliases])],
-      geometry: f.geometry,
-    }
-  })
+  return fc.features.filter(isPlayable).map((f) => toQuizFeature(toQuizPlace(f), lang))
 }

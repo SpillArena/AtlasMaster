@@ -1,224 +1,18 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { AnimatePresence, motion } from "framer-motion";
-import type { FeatureCollection, Feature } from "geojson";
-import { makePath, makeProjection, naturalAspect } from "../../game/projection";
 import { childRegions, getRegion, regions } from "../../game/regions";
 import { bestForRegion } from "../../game/progress";
 import { playSfx } from "../../game/sfx";
-import type { ProjectionSpec } from "../../game/types";
+import { loadLanding, loadPreview } from "../../maps";
+import { LANDING_REGIONS, LANDING_W as W, WORLD_ANCHOR } from "../../maps/landingRegions";
+import type { LandingMap } from "../../maps/types";
 import { Icon } from "../Icon";
 import { REGION_COLOR } from "./skins";
 
 interface Props {
   onPick: (regionId: string) => void;
 }
-
-const W = 960;
-/**
- * Hvor popoveren for «Verden» står. Verden har ingen flekk og derfor ingen
- * etikett å henge den på; midt i Stillehavet er det plass.
- */
-const WORLD_ANCHOR: [number, number] = [-150, -8];
-
-/** Verdenskartet tegnes alltid i Natural Earth, uansett hvilken region du ender i. */
-const WORLD_PROJECTION: ProjectionSpec = { kind: "naturalEarth" };
-
-/**
- * M49-landkodene hver spillbare region dekker. Rekkefølgen betyr noe: et land
- * som er med i to lister (Norge ligger også i Europa, Russland i både Asia og
- * Europa) havner i den første som treffer.
- */
-const EUROPE_IDS = new Set([
-  8, 40, 56, 70, 100, 112, 191, 196, 203, 208, 233, 246, 250, 276, 300, 348,
-  352, 372, 380, 428, 440, 442, 470, 498, 499, 528, 578, 616, 620, 642, 643,
-  688, 703, 705, 724, 752, 756, 804, 807, 826,
-]);
-const ASIA_IDS = new Set([
-  4, 31, 50, 51, 64, 96, 104, 116, 144, 156, 158, 268, 356, 360, 364, 368, 376,
-  392, 398, 400, 408, 410, 414, 417, 418, 422, 458, 496, 512, 524, 586, 608,
-  626, 634, 643, 682, 704, 760, 762, 764, 784, 792, 795, 860, 887,
-]);
-
-/*
- * Afrika, med Vest-Sahara (732) på slutten.
- *
- * 732 er ikke et svar i noen kategori — området har ingen ubestridt stat å
- * gjette på, og build-africa.mjs lar det stå utenfor datasettet. På
- * landingssida er spørsmålet et annet: alt som ikke blir klassifisert her
- * havner i «Verden» og får verdensfargen, og da hadde det ligget et gråblekt
- * hull midt i Sahara mellom Marokko og Mauritania. Her er det altså kulisse,
- * ikke svar — samme skille som `playable` gjør i verdensdatasettet.
- */
-const AFRICA_IDS = new Set([
-  12, 24, 72, 108, 120, 132, 140, 148, 174, 178, 180, 204, 226, 231, 232, 262,
-  266, 270, 288, 324, 384, 404, 426, 430, 434, 450, 454, 466, 478, 480, 504,
-  508, 516, 562, 566, 624, 646, 678, 686, 690, 694, 706, 710, 716, 728, 729,
-  748, 768, 788, 800, 818, 834, 854, 894,
-  732,
-]);
-const SOUTH_AMERICA_IDS = new Set([
-  32, 68, 76, 152, 170, 218, 328, 600, 604, 740, 858, 862,
-]);
-const NORTH_AMERICA_IDS = new Set([
-  28, 44, 52, 84, 124, 188, 192, 212, 214, 222, 308, 320, 332, 340, 388, 484,
-  558, 591, 659, 662, 670, 780, 840, 304, 660, 533, 60, 92, 136, 531, 500,
-  630, 652, 663, 666, 534, 796, 850,
-]);
-const OCEANIA_IDS = new Set([
-  36, 242, 296, 520, 554, 583, 584, 585, 598, 882, 90, 776, 798, 548,
-  16, 184, 316, 540, 570, 580, 574, 258, 612, 772, 876,
-]);
-
-interface RegionSkin {
-  id: string;
-  labelKey: string;
-  color: string;
-  match: (code: number) => boolean;
-  /**
-   * Hvor etiketten skal stå, i lengde-/breddegrad.
-   *
-   * Den ble regnet ut av midtpunktet i regionens samlede omslutningsboks før,
-   * med tre håndsatte piksel-dytt for å rette opp etterpå. Det holder ikke:
-   * USA-boksen strekker seg fra Aleutene til Maine, altså nesten hele kartet,
-   * og midtpunktet havner ute i Atlanterhavet. Russland gjør det samme med
-   * Europa. Et punkt på kloden er ikke bare stabilt — det er lesbart, og det
-   * flytter seg ikke når datasettet får et land til.
-   */
-  anchor: [number, number];
-}
-
-/**
- * USA har ingen egen flekk: landet er en del av Nord-Amerika, og delstatene
- * er et valg inne i Nord-Amerika-menyen (se `Region.parent`). Norge sjekkes
- * først; Asia kommer før Europa — se kommentaren over
- * id-listene. Fargene er mettede nok til å skille seg fra hverandre på det
- * mørke nattkartet, og mørke nok til at hvite etiketter leses oppå dem.
- */
-const REGION_SKINS: RegionSkin[] = [
-  // Norge-etiketten står i Norskehavet, vest for landet: fastlandet er smalt,
-  // og et navn oppå det dekker halve regionen man skal kunne se og trykke på.
-  {
-    id: "norway",
-    labelKey: "region.norway",
-    color: REGION_COLOR.norway,
-    match: (c) => c === 578,
-    anchor: [2, 66],
-  },
-  {
-    id: "northAmerica",
-    labelKey: "region.northAmerica",
-    color: REGION_COLOR.northAmerica,
-    match: (c) => NORTH_AMERICA_IDS.has(c),
-    // sørlige Canada: med USA inne er dette midt i landmassen, ikke helt nord
-    anchor: [-100, 52],
-  },
-  {
-    id: "oceania",
-    labelKey: "region.oceania",
-    color: REGION_COLOR.oceania,
-    match: (c) => OCEANIA_IDS.has(c),
-    anchor: [147, -25],
-  },
-  {
-    id: "antarctica",
-    labelKey: "region.antarctica",
-    color: REGION_COLOR.antarctica,
-    match: (c) => c === 10,
-    anchor: [20, -78],
-  },
-  {
-    id: "asia",
-    labelKey: "region.asia",
-    color: REGION_COLOR.asia,
-    match: (c) => ASIA_IDS.has(c),
-    anchor: [92, 44],
-  },
-  // Egypt (818) ligger verken i EUROPE_IDS eller ASIA_IDS, så Afrika kan stå
-  // hvor som helst i lista uten å ta et land fra noen. Plassen her, etter
-  // Asia, holder oppgjøret om Russland og Norge nøyaktig som det var.
-  {
-    id: "africa",
-    labelKey: "region.africa",
-    // olivengrønn, ikke enda en brun ved siden av Asias okergule — to
-    // jordfarger var ikke til å skille fra hverandre i prikkene under kartet.
-    color: REGION_COLOR.africa,
-    match: (c) => AFRICA_IDS.has(c),
-    // Sentral-Afrika, nord for Kongobassenget: kontinentet er bredest her, og
-    // navnet får luft på begge sider uten å legge seg over Guineabukta.
-    anchor: [20, 2],
-  },
-  {
-    id: "southAmerica",
-    labelKey: "region.southAmerica",
-    // stålblå, ikke enda en jordfarge: Norge er den eneste andre kalde
-    // tonen på kartet, og ligger på motsatt kant — ingen forveksling der.
-    color: REGION_COLOR.southAmerica,
-    match: (c) => SOUTH_AMERICA_IDS.has(c),
-    // Brasils innland, sør for Amazonas — kontinentet er bredest her.
-    anchor: [-58, -12],
-  },
-  // sør for Østersjøen, klar av både Norge-etiketten og det russiske feltet
-  {
-    id: "europe",
-    labelKey: "region.europe",
-    color: REGION_COLOR.europe,
-    match: (c) => EUROPE_IDS.has(c),
-    anchor: [16, 47],
-  },
-];
-
-/**
- * Fransk Guyana har Frankrikes ID (250), men ligger i Sør-Amerika. Andre
- * franske og nederlandske oversjøiske polygoner klassifiseres også per ring
- * når de ligger i Nord-Amerika eller Oseania.
- */
-const FRENCH_GUIANA_BOX = { minLon: -55, maxLon: -51, minLat: 1, maxLat: 6 };
-
-function classify(code: number, centre?: [number, number]): string {
-  if (code === 250 && centre && inBox(centre, FRENCH_GUIANA_BOX)) return "southAmerica";
-  if ((code === 250 || code === 528) && centre) {
-    if (inBox(centre, { minLon: -90, maxLon: -52, minLat: 10, maxLat: 30 })) return "northAmerica";
-    if (inBox(centre, { minLon: 110, maxLon: 180, minLat: -50, maxLat: 22 }) ||
-        inBox(centre, { minLon: -180, maxLon: -125, minLat: -50, maxLat: 10 })) return "oceania";
-  }
-  for (const skin of REGION_SKINS) if (skin.match(code)) return skin.id;
-  return "world";
-}
-
-function inBox([lon, lat]: [number, number], box: typeof FRENCH_GUIANA_BOX): boolean {
-  return lon >= box.minLon && lon <= box.maxLon && lat >= box.minLat && lat <= box.maxLat;
-}
-
-function codeOf(f: Feature): number {
-  const raw = (f.properties as { id?: string | number } | null)?.id ?? f.id;
-  return Number(raw);
-}
-
-/** Midtpunktet i en ring — brukt til å avgjøre hvilken side av et unntak den hører til. */
-function ringCentre(ring: number[][]): [number, number] {
-  let lon = 0;
-  let lat = 0;
-  for (const [x, y] of ring) {
-    lon += x;
-    lat += y;
-  }
-  return [lon / ring.length, lat / ring.length];
-}
-
-interface Shape {
-  d: string;
-  region: string;
-}
-
-interface Built {
-  shapes: Shape[];
-  /** midtpunkt for regionetiketten, i lerretskoordinater */
-  labels: Record<string, [number, number]>;
-  height: number;
-  path: ReturnType<typeof makePath>;
-}
-
 
 /** «49.0° N · 18.0° E» — HUD-avlesningen nederst i kartpanelet. */
 function formatCoord([lon, lat]: [number, number]): string {
@@ -228,7 +22,7 @@ function formatCoord([lon, lat]: [number, number]): string {
 }
 
 const anchorOf = (id: string): [number, number] =>
-  REGION_SKINS.find((s) => s.id === id)?.anchor ?? WORLD_ANCHOR;
+  LANDING_REGIONS.find((s) => s.id === id)?.anchor ?? WORLD_ANCHOR;
 
 /**
  * Landingssiden: hele kloden som ett kart, og kartet er selve menyen.
@@ -241,28 +35,16 @@ const anchorOf = (id: string): [number, number] =>
  */
 export function WorldMapPicker({ onPick }: Props) {
   const { t } = useTranslation();
-  const [data, setData] = useState<FeatureCollection | null>(null);
+  const [built, setBuilt] = useState<LandingMap | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [inner, setInner] = useState<FeatureCollection | null>(null);
   const playRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     let alive = true;
-    Promise.all([getRegion("world")!.outline(), getRegion("antarctica")!.outline()])
-      .then(([world, antarctica]) => {
-        if (alive) setData({ type: "FeatureCollection", features: [...world.features, ...antarctica.features] });
-      });
-    /*
-     * De indre grensene hentes ved siden av, ikke sammen med kloden. De er
-     * pynt: kartet skal ikke vente på dem, og skulle de feile, er USA, Canada
-     * og Mexico bare ett land hver igjen, slik de var.
-     */
-    import("../../data/landing/borders.json")
-      .then((m) => {
-        if (alive) setInner(m.default as unknown as FeatureCollection);
-      })
-      .catch(() => {});
+    loadLanding().then((map) => {
+      if (alive) setBuilt(map);
+    });
     return () => {
       alive = false;
     };
@@ -294,68 +76,11 @@ export function WorldMapPicker({ onPick }: Props) {
     play?.scrollIntoView({ block: "nearest" });
   }, [selected]);
 
-  const built = useMemo<Built | null>(() => {
-    if (!data) return null;
-    const aspect = naturalAspect(WORLD_PROJECTION, data);
-    const height = Math.round(W / aspect);
-    const projection = makeProjection(WORLD_PROJECTION, data, W, height, 4);
-    const path = makePath(projection);
-
-    const shapes: Shape[] = [];
-    for (const f of data.features) {
-      const code = codeOf(f);
-      // Frankrike og Nederland har oversjøiske ringer i andre regioner. Bare
-      // MultiPolygon-features splittes per polygon; alle andre tegnes som
-      // én sammenhengende sti, som før.
-      if ((code === 250 || code === 528) && f.geometry.type === "MultiPolygon") {
-        for (const polygon of f.geometry.coordinates) {
-          const d = path({ type: "Polygon", coordinates: polygon });
-          if (!d) continue;
-          shapes.push({ d, region: classify(code, ringCentre(polygon[0])) });
-        }
-        continue;
-      }
-      const d = path(f.geometry);
-      if (!d) continue;
-      shapes.push({ d, region: classify(code) });
-    }
-
-    const labels: Record<string, [number, number]> = {};
-    for (const skin of REGION_SKINS) {
-      const xy = projection(skin.anchor);
-      if (xy) labels[skin.id] = [xy[0], xy[1]];
-    }
-    const worldXy = projection(WORLD_ANCHOR);
-    if (worldXy) labels.world = [worldXy[0], worldXy[1]];
-
-    return { shapes, labels, height, path };
-  }, [data]);
-
-  /*
-   * Delstats- og provinsgrensene i USA, Canada og Mexico, én sti per region.
-   * Alle de andre store landmassene har landegrenser tegnet inn; de tre var
-   * hver sin tomme flate og så ut som hull i mønsteret. Bare de *indre*
-   * grensene — kysten og riksgrensene tegner verdenskartet allerede. Se
-   * scripts/build-landing-borders.mjs.
-   */
-  const innerByRegion = useMemo(() => {
-    const groups: Record<string, string> = {};
-    if (!built || !inner) return groups;
-    for (const f of inner.features) {
-      const d = built.path(f.geometry);
-      if (!d) continue;
-      const region = classify(codeOf(f));
-      groups[region] = (groups[region] ?? "") + d;
-    }
-    return groups;
-  }, [built, inner]);
-
-  const byRegion = useMemo(() => {
-    const groups: Record<string, string[]> = { world: [] };
-    for (const skin of REGION_SKINS) groups[skin.id] = [];
-    for (const s of built?.shapes ?? []) groups[s.region].push(s.d);
-    return groups;
-  }, [built]);
+  /** Peker noen på en region, er omrisset på neste skjerm verdt å hente alt nå. */
+  const pointAt = (regionId: string) => {
+    setHover(regionId);
+    loadPreview(regionId).catch(() => {});
+  };
 
   const go = (regionId: string) => {
     playSfx("ui");
@@ -380,7 +105,6 @@ export function WorldMapPicker({ onPick }: Props) {
   const selectedAt = selected ? pct(selected) : null;
   const selectedRegion = selected ? getRegion(selected) : undefined;
   const selectedChildren = selected ? childRegions(selected) : [];
-  const selectedSkin = REGION_SKINS.find((s) => s.id === selected);
   const selectedBest = selected ? bestForRegion(selected) : 0;
 
   return (
@@ -446,23 +170,20 @@ export function WorldMapPicker({ onPick }: Props) {
                 <g
                   className="cursor-pointer"
                   onClick={() => choose("world")}
-                  onMouseEnter={() => setHover("world")}
+                  onMouseEnter={() => pointAt("world")}
                   onMouseLeave={() => setHover((h) => (h === "world" ? null : h))}
                 >
-                  {byRegion.world.map((d, i) => (
-                    <path
-                      key={i}
-                      d={d}
-                      fill="var(--color-land)"
-                      fillOpacity={focus === "world" ? 1 : 0.85}
-                      stroke="var(--color-surface-elevated)"
-                      strokeWidth={0.6}
-                    />
-                  ))}
+                  <path
+                    d={built.shapes.world}
+                    fill="var(--color-land)"
+                    fillOpacity={focus === "world" ? 1 : 0.85}
+                    stroke="var(--color-surface-elevated)"
+                    strokeWidth={0.6}
+                  />
                 </g>
 
                 {/* de fargelagte regionene, minste øverst så små land tar imot klikk */}
-                {REGION_SKINS.map((skin) => {
+                {LANDING_REGIONS.map((skin) => {
                   const active = focus === skin.id;
                   const dim = Boolean(selected) && selected !== skin.id;
                   return (
@@ -474,9 +195,9 @@ export function WorldMapPicker({ onPick }: Props) {
                       aria-pressed={selected === skin.id}
                       className="cursor-pointer outline-none"
                       onClick={() => choose(skin.id)}
-                      onMouseEnter={() => setHover(skin.id)}
+                      onMouseEnter={() => pointAt(skin.id)}
                       onMouseLeave={() => setHover((h) => (h === skin.id ? null : h))}
-                      onFocus={() => setHover(skin.id)}
+                      onFocus={() => pointAt(skin.id)}
                       onBlur={() => setHover((h) => (h === skin.id ? null : h))}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" || e.key === " ") {
@@ -485,24 +206,21 @@ export function WorldMapPicker({ onPick }: Props) {
                         }
                       }}
                     >
-                      {byRegion[skin.id].map((d, i) => (
-                        <path
-                          key={i}
-                          d={d}
-                          fill={skin.color}
-                          fillOpacity={active ? 1 : dim ? 0.45 : 0.82}
-                          stroke="var(--color-surface-elevated)"
-                          strokeWidth={active ? 0.9 : 0.6}
-                          className="transition-[fill-opacity] duration-200"
-                        />
-                      ))}
+                      <path
+                        d={built.shapes[skin.id]}
+                        fill={REGION_COLOR[skin.id]}
+                        fillOpacity={active ? 1 : dim ? 0.45 : 0.82}
+                        stroke="var(--color-surface-elevated)"
+                        strokeWidth={active ? 0.9 : 0.6}
+                        className="transition-[fill-opacity] duration-200"
+                      />
                       {/*
                         Tynnere enn landegrensene: en delstat er ikke et land, og
                         kartet skal fortsatt lese regionen som én flate.
                       */}
-                      {innerByRegion[skin.id] && (
+                      {built.borders[skin.id] && (
                         <path
-                          d={innerByRegion[skin.id]}
+                          d={built.borders[skin.id]}
                           fill="none"
                           stroke="var(--color-surface-elevated)"
                           strokeOpacity={0.5}
@@ -542,7 +260,7 @@ export function WorldMapPicker({ onPick }: Props) {
               under kartet tar over der.
             */}
             {built &&
-              REGION_SKINS.map((skin) => {
+              LANDING_REGIONS.map((skin) => {
                 const at = pct(skin.id);
                 if (!at) return null;
                 const on = selected === skin.id;
@@ -552,7 +270,7 @@ export function WorldMapPicker({ onPick }: Props) {
                     type="button"
                     tabIndex={-1}
                     onClick={() => choose(skin.id)}
-                    onMouseEnter={() => setHover(skin.id)}
+                    onMouseEnter={() => pointAt(skin.id)}
                     onMouseLeave={() => setHover((h) => (h === skin.id ? null : h))}
                     initial={{ opacity: 0, scale: 0.8 }}
                     animate={{ opacity: 1, scale: focus === skin.id ? 1.06 : 1 }}
@@ -564,7 +282,7 @@ export function WorldMapPicker({ onPick }: Props) {
                   >
                     <span
                       className="numeric rounded-full px-1.5 py-0.5 text-[0.6875rem] text-white"
-                      style={{ background: skin.color }}
+                      style={{ background: REGION_COLOR[skin.id] }}
                     >
                       {getRegion(skin.id)?.code}
                     </span>
@@ -620,7 +338,7 @@ export function WorldMapPicker({ onPick }: Props) {
                         key={c.id}
                         className="rounded-full px-2.5 py-1 text-[0.8125rem] font-semibold"
                         style={{
-                          background: `color-mix(in srgb, ${selectedSkin?.color ?? "#5a6d92"} 14%, white)`,
+                          background: `color-mix(in srgb, ${REGION_COLOR[selected]} 14%, white)`,
                           color: "#1d2740",
                         }}
                       >
@@ -662,7 +380,7 @@ export function WorldMapPicker({ onPick }: Props) {
         <span className="hud-label mr-1">{t("region.list")}</span>
         {[
           { id: "world", labelKey: "region.world", color: REGION_COLOR.world },
-          ...REGION_SKINS,
+          ...LANDING_REGIONS.map((skin) => ({ ...skin, color: REGION_COLOR[skin.id] })),
         ].map((skin) => {
           const best = bestForRegion(skin.id);
           return (
@@ -670,7 +388,7 @@ export function WorldMapPicker({ onPick }: Props) {
               key={skin.id}
               type="button"
               onClick={() => go(skin.id)}
-              onMouseEnter={() => setHover(skin.id)}
+              onMouseEnter={() => pointAt(skin.id)}
               onMouseLeave={() => setHover((h) => (h === skin.id ? null : h))}
               className="tag min-h-11 gap-2 py-1.5 pl-2.5 pr-4 text-[0.9375rem] font-semibold transition-colors hover:border-[var(--border-hover)]"
             >
