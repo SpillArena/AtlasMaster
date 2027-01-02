@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useInsertionEffect, useLayoutEffect, useRef, useState } from 'react'
 import { authenticate } from './api'
 import { getSession, onSessionChange, signOut } from './session'
 import { levelProgress } from './progress'
@@ -248,8 +248,9 @@ const CSS = `
 }
 `
 
+// Before the first paint: a plain effect runs after it, and shows one unstyled frame that then jumps.
 function useInjectedStyle(): void {
-    useEffect(() => {
+    useInsertionEffect(() => {
         if (typeof document === 'undefined' || document.getElementById(STYLE_ID)) return
         const tag = document.createElement('style')
         tag.id = STYLE_ID

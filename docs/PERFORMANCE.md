@@ -121,6 +121,9 @@ a 40-step drag. These are local comparisons, not guarantees for every device.
   category is chosen. `src/lib/screen.tsx` shows a loaded screen at once;
   `React.lazy` shows its fallback for 300 ms even when the code is there.
 - Flag images for a round load ahead of the question that shows them.
+- The theme is set by a small script in `index.html` and the shared account
+  styles go in before the first paint. Dark-theme players saw a light page fade
+  to dark, and the header shrank from 125 to 87 pixels; layout shift is now 0.
 - Nothing is loaded ahead when the browser asks to save data.
 
 Preloading the fonts and the front page map from `index.html` was tried and

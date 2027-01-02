@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import { ThemeContext, type CurrentTheme, type Theme } from './theme-context'
 import { readPreference, writePreference } from '../lib/cookieConsent'
 
@@ -25,7 +25,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     return () => mq.removeEventListener('change', handler)
   }, [theme])
 
-  useEffect(() => {
+  // før nettleseren tegner, ellers vises ett bilde i feil tema. Første bilde tar
+  // skriptet i index.html seg av.
+  useLayoutEffect(() => {
     const html = document.documentElement
     html.classList.toggle('dark', currentTheme === 'dark')
     html.classList.toggle('light', currentTheme !== 'dark')

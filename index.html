@@ -76,6 +76,15 @@
   <meta name="author" content="Emil Berglund" />
   <meta name="twitter:image:alt" content="AtlasMaster: Find your way around the world — Countries, cities, rivers and peaks. One map at a time." />
   <link rel="stylesheet" href="/game-information.css" />
+  <!-- temaet settes før første bilde; samme regel som ThemeContext.tsx -->
+  <script>
+    (function () {
+      var theme = null
+      try { theme = localStorage.getItem('theme') } catch (e) { /* lagring er slått av */ }
+      var dark = theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+      document.documentElement.classList.add(dark ? 'dark' : 'light')
+    })()
+  </script>
 </head>
 
 <body>
