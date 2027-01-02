@@ -15,8 +15,9 @@ Everything a region needs lives in `src/game/regions.ts`. The steps:
 4. Add the category ids to `REGION_CATEGORIES` in
    `functions/api/leaderboard/index.js`, or the results get rejected.
 
-No other file should need changing. The canvas, the background map and the
-category previews read the projection from the region, and `naturalAspect()`
+No other file should need changing. The maps are drawn at build time by
+`build/atlas-maps.ts`, which reads the regions, so a new one gets its map and
+category preview by itself. They use the projection from the region, and `naturalAspect()`
 makes a wide continent and a narrow country both fill the screen.
 
 Category ids must be unique across **all** regions, not just within their own:

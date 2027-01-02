@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useInsertionEffect, useRef, useState, type ReactNode } from 'react'
 import { adsRequested, getAdConsentState, onAdConsentStateChange, openAdSettings, type AdConsentState } from './ads'
 import { CONSENT_PARTS, getConsent, getConsentParts, onConsentChange, onOpenConsentDialog, setConsentParts, type ConsentPart } from './consent'
 import { detectLanguage } from './language'
@@ -327,8 +327,9 @@ const CSS = `
 @keyframes sac-rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 `
 
+// Before the first paint: a plain effect runs after it, and shows one unstyled frame that then jumps.
 function useInjectedStyle(): void {
-    useEffect(() => {
+    useInsertionEffect(() => {
         if (typeof document === 'undefined' || document.getElementById(STYLE_ID)) return
         const tag = document.createElement('style')
         tag.id = STYLE_ID

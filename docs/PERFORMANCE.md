@@ -80,3 +80,51 @@ raster worker threads.
   re-rasterises only the shapes in the affected tiles.
 - Answer shapes have no colour transition, so a hover change rasterises once
   instead of on every frame of a 75 ms fade.
+
+# Loading pass — 2027-01-01
+
+Opening a map froze the page while the browser projected the geography. The
+projection depends only on the dataset and the region, never on the screen, so
+every player computed the same paths. They are now drawn when the site is built.
+
+Measured on a production build in headless Chromium with 4× CPU throttling,
+10 Mbit/s and 80 ms latency at 1440 × 900. The zoom test is six wheel steps and
+a 40-step drag. These are local comparisons, not guarantees for every device.
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| Front page map visible | 1,620 ms | 990 ms |
+| Front page longest freeze | 580 ms | 110 ms |
+| Front page download | 484 kB | 369 kB |
+| Click on a region → its outline is shown | 710 ms | 210 ms |
+| Category → mode menu | 420 ms | 130 ms |
+| Start Norway counties → map ready | 850 ms | 170 ms |
+| Start World countries → map ready | 2,860 ms | 300 ms |
+| World countries, longest freeze at start | 1,780 ms | 80 ms |
+| Norway, longest frame while zooming | 117 ms | 17 ms |
+| World, longest frame while zooming | 617 ms | 133 ms |
+
+## Changes
+
+- `build/atlas-maps.ts` is a Vite plugin that turns the GeoJSON and the region
+  registry into ready SVG paths (`src/maps/`). They are virtual modules, so no
+  generated files are checked in. The browser no longer loads `d3-geo`.
+- Paths are written as short relative steps and points that round to the same
+  tenth are dropped. The shapes are the same; `check:regions` compares every
+  point with what d3 draws. World countries went from 549 to 213 kB gzipped.
+- Categories that share an outline share one download.
+- Each country in the scenery is its own path. As one path, every coastline in
+  the world was stroked in every tile, also when zoomed in on one country.
+- The front page map has one path per region instead of one per country. Its
+  points are on a 0.2 unit grid, under half a pixel, since it cannot be zoomed.
+- The next screens load while the front page is idle, and the map loads when a
+  category is chosen. `src/lib/screen.tsx` shows a loaded screen at once;
+  `React.lazy` shows its fallback for 300 ms even when the code is there.
+- Flag images for a round load ahead of the question that shows them.
+- The theme is set by a small script in `index.html` and the shared account
+  styles go in before the first paint. Dark-theme players saw a light page fade
+  to dark, and the header shrank from 125 to 87 pixels; layout shift is now 0.
+- Nothing is loaded ahead when the browser asks to save data.
+
+Preloading the fonts and the front page map from `index.html` was tried and
+dropped: they competed with the app itself, and the title came 100–250 ms later.

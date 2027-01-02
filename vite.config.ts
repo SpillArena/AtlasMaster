@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { atlasMaps } from './build/atlas-maps.ts'
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -8,7 +9,7 @@ export default defineConfig({
   // her er det som gjer at HTML-en ber om `/atlasmaster/assets/…` og treffer
   // rett. Endrar du ein av dei to, må den andre følgje etter.
   base: '/atlasmaster/',
-  plugins: [react()],
+  plugins: [react(), atlasMaps()],
   server: {
     proxy: {
       // Ledertavla er en Pages Function. Kjør den ved siden av med

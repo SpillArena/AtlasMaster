@@ -11,6 +11,22 @@ import { parseEntry } from '../functions/api/leaderboard/index.js'
 const read = (path) => JSON.parse(readFileSync(resolve(path), 'utf8'))
 const locales = [read('src/i18n/locales/no.json'), read('src/i18n/locales/en.json')]
 const flagMap = read('src/data/world/flags.json')
+/** Absolute points of a compact path (see src/maps/compactPath.ts), one line per ring. */
+const expand = (d) => d.split('M').slice(1).map((ring) => {
+  const [start, steps = ''] = ring.replace('Z', '').split('l')
+  const numbers = (text) => (text.match(/-?(?:\d+\.?\d*|\.\d+)/g) ?? []).map((n) => Math.round(Number(n) * 10))
+  let [x, y] = numbers(start)
+  const points = [`${x},${y}`]
+  const n = numbers(steps)
+  for (let i = 0; i < n.length; i += 2) points.push(`${(x += n[i])},${(y += n[i + 1])}`)
+  return points.join(' ')
+}).join('\n')
+
+/** The same for d3's own path, skipping points that round to the one before. */
+const withoutRepeats = (d) => d.split('M').slice(1).map((ring) => ring.replace('Z', '').split('L')
+  .map((p) => p.split(',').map((n) => Math.round(Number(n) * 10)).join(','))
+  .filter((p, i, all) => p !== all[i - 1]).join(' ')).join('\n')
+
 const server = await createServer({ server: { middlewareMode: true, ws: false, hmr: false, watch: null }, appType: 'custom' })
 
 try {
@@ -20,6 +36,9 @@ try {
   const { makeProjection, makePath, naturalAspect, mapFitData } = await server.ssrLoadModule('/src/game/projection.ts')
   const { init, reducer } = await server.ssrLoadModule('/src/game/quizReducer.ts')
   const { MapCanvas } = await server.ssrLoadModule('/src/components/game/MapCanvas.tsx')
+  const { answers, scenes, previews, landing } = await server.ssrLoadModule('/src/maps/generate.ts')
+  const { LANDING_REGIONS } = await server.ssrLoadModule('/src/maps/landingRegions.ts')
+  const prepared = (id) => ({ ...answers[id], scene: scenes[answers[id].sceneId] })
   const { OCEAN_ANCHORS } = await server.ssrLoadModule('/src/game/oceanMap.ts')
   const ids = new Set()
   const sample = (region, category, mode, total) => ({
@@ -41,13 +60,31 @@ try {
       const spec = category.projection ?? region.projection
       const aspect = naturalAspect(spec, fit)
       assert(Number.isFinite(aspect) && aspect > 0 && aspect < 5, `Invalid aspect: ${category.id}`)
-      const width = 900 * aspect
+      const width = Math.round(900 * aspect)
       const projection = makeProjection(spec, fit, width, 900)
       const path = makePath(projection)
-      for (const f of features) {
+      const answerable = new Set(features.map((f) => f.id))
+      const drawn = new Map()
+      for (const f of data.features) {
+        const id = String(f.properties?.id ?? f.id)
+        if (!answerable.has(id)) continue
         const d = path(f.geometry)
-        assert(d && !/NaN|Infinity/.test(d), `Undrawable answer: ${category.id}/${f.id}`)
-        assert(path.centroid(f.geometry).every(Number.isFinite), `Invalid marker: ${category.id}/${f.id}`)
+        assert(d && !/NaN|Infinity/.test(d), `Undrawable answer: ${category.id}/${id}`)
+        assert(path.centroid(f.geometry).every(Number.isFinite), `Invalid marker: ${category.id}/${id}`)
+        drawn.set(id, d)
+      }
+
+      // The map drawn at build time has the same answers, in the same places.
+      const map = prepared(category.id)
+      assert.deepEqual(map.places.map((p) => p.id), features.map((f) => f.id), `Prepared answers differ: ${category.id}`)
+      assert.equal(map.scene.W, Math.round(width), `Prepared width differs: ${category.id}`)
+      if (category.geom === 'point') {
+        assert.deepEqual(map.points.map((p) => p.id), features.map((f) => f.id))
+        assert(map.points.every((p) => p.x >= 0 && p.x <= map.scene.W && p.y >= 0 && p.y <= 900), `Point off the map: ${category.id}`)
+      } else {
+        assert.deepEqual(map.paths.map((p) => p.id), features.map((f) => f.id))
+        // the compact path visits exactly the points d3 drew
+        for (const p of map.paths) assert.equal(expand(p.d), withoutRepeats(drawn.get(p.id)), `Prepared shape differs: ${category.id}/${p.id}`)
       }
       assert(locales.every((l) => l.tile[category.id] && l.cat[category.labelKey.split('.')[1]]),
         `Missing category translation: ${category.id}`)
@@ -72,6 +109,12 @@ try {
     console.log(`ok  ${region.id}: ${region.categories.length} categories loaded, projected and validated`)
   }
 
+  assert.deepEqual(Object.keys(previews).sort(), regions.map((r) => r.id).sort())
+  assert(Object.values(previews).every((shapes) => shapes.some(Boolean)), 'Empty region preview')
+  for (const { id } of LANDING_REGIONS) {
+    assert(regions.some((r) => r.id === id) && landing.shapes[id] && landing.labels[id], `Region missing from the front page map: ${id}`)
+  }
+
   const counts = [
     ['northAmerica', 'northAmericaCountries', 23], ['northAmerica', 'northAmericaCapitals', 23],
     ['oceania', 'oceaniaCountries', 14], ['oceania', 'oceaniaCapitals', 14],
@@ -84,8 +127,7 @@ try {
   const oceans = await getCategory('world', 'worldOceans').load()
   const oceanLand = await getCategory('world', 'worldOceans').base()
   const markup = renderToStaticMarkup(createElement(MapCanvas, {
-    projectionSpec: getCategory('world', 'worldOceans').projection,
-    fitData: mapFitData(oceans, oceanLand, 'water'), baseData: oceanLand, features: toQuizFeatures(oceans),
+    map: prepared('worldOceans'),
     geom: 'polygon', surface: 'water', status: {}, flashId: null,
     highlightId: 'pacific', onPick: () => {},
   }))
@@ -132,8 +174,7 @@ try {
       `Sea click target covered by a larger ocean: ${name}`)
   }
   const solvedMarkup = renderToStaticMarkup(createElement(MapCanvas, {
-    projectionSpec: getCategory('world', 'worldOceans').projection,
-    fitData: mapFitData(oceans, oceanLand, 'water'), baseData: oceanLand, features: english,
+    map: prepared('worldOceans'),
     geom: 'polygon', surface: 'water', status: { norwegianSea: 'correct' }, flashId: null, onPick: () => {},
   }))
   const solvedSea = solvedMarkup.match(/<path\b[^>]*fill="var\(--success\)"[^>]*>/)?.[0]

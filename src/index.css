@@ -164,6 +164,8 @@
   }
 
   html {
+    /* også mens appen laster, så en mørk side aldri starter hvit */
+    background: var(--bg);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     font-family: var(--font-family);
